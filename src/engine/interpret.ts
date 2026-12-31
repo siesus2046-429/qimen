@@ -477,6 +477,7 @@ export function detectPattern(chart: QimenChart, anchors: AnchorSpec[]): Pattern
 export interface Contradiction {
   title: string;
   detail: string;
+  evidence?: string;
   kind: 'conflict' | 'support' | 'mixed';
   list: { anchor: AnchorSpec; rel: string; quality: number }[];
   pattern?: PatternHit;
@@ -538,22 +539,22 @@ export function diagnose(chart: QimenChart, anchors: AnchorSpec[], scenario: Sce
     title = `${worst.anchor.semantic}「${REL_TEXT[worst.rel]}」主体，但供给端本身带伤（${defectsTxt}）`;
     detail =
       `形式关系上，${worst.anchor.semantic}所在${wp.name}（${wp.wuxing}）对主体宫${sp.name}（${sp.wuxing}）是「${REL_TEXT[worst.rel]}」，` +
-      `说明这条路径在结构上是通的；但该宫能量仅 ${wp.score}（健康度 ${worst.anchor.health}），` +
+      `说明这条路径在结构上是通的；但这一格的问题不小：` +
       `${defectsTxt === '无明显缺陷' ? '能量偏低' : `带 ${defectsTxt}`}。` +
       supplyPhrase(scenario);
   } else if (worstGap < -0.35) {
     kind = 'support';
     title = `${worst.anchor.semantic}虽处「${REL_TEXT[worst.rel]}」，但节点本身强健（能量 ${wp.score}），是真正承接点`;
     detail =
-      `${worst.anchor.semantic}落${wp.name}，能量 ${wp.score}（健康度 ${worst.anchor.health}），` +
+      `${worst.anchor.semantic}落${wp.name}，底子扎实，` +
       `对主体宫的关系是「${REL_TEXT[worst.rel]}」。表面上不占关系优势，实际是本局最硬的承重墙。` +
       `结论：本局的抓手在这个节点上，而不是在看起来“生我”的那条通道上。`;
   } else {
     kind = 'mixed';
     title = `结构基本自洽：主体宫 ${sp.score}，各锚点无明显背离`;
     detail =
-      `主体落${sp.name}（能量 ${sp.score}），各用神锚点与主体的生克关系与自身能量大体匹配：` +
-      list.map((it) => `${it.anchor.semantic}「${REL_TEXT[it.rel]}」能量 ${it.anchor.score}`).join('；') +
+      `主体落${sp.name}，各用神锚点与主体的生克关系与自身底子大体匹配：` +
+      list.map((it) => `${it.anchor.semantic}「${REL_TEXT[it.rel]}」`).join('；') +
       `。结论：没有结构性短路，判断主要取决于主体自身的健康度和时间窗口。`;
   }
 
@@ -562,7 +563,8 @@ export function diagnose(chart: QimenChart, anchors: AnchorSpec[], scenario: Sce
   if (pattern) {
     return {
       title: `范式${pattern.id}｜${pattern.name}`,
-      detail: `${pattern.detail}（判据：${pattern.evidence}）`,
+      detail: pattern.detail,
+      evidence: pattern.evidence,
       kind: 'conflict',
       list,
       pattern,
@@ -949,7 +951,17 @@ function nextDatesWithZhi(chart: QimenChart, targets: string[], maxDays = 75, ta
 
 const MU_ZHI_BY_GONG: Record<number, string> = { 6: '戌', 8: '丑', 4: '辰', 2: '未' };
 
-export function buildTiming(chart: QimenChart, anchors: AnchorSpec[]): TimingWindow[] {
+const TIMING_ACTION: Record<ScenarioKey, { kong: string; mu: string; tp: string; moving: string }> = {
+  business: { kong: '此日适合催款摊牌、要一个书面答复', mu: '此日适合解押、走审批、把卡住的那一环捅开', tp: '此日适合收口、验收、把结论要回来', moving: '此日适合出门、交接、当面谈，别隔着屏幕拖' },
+  career: { kong: '此日适合把口头承诺要成邮件 / 纪要', mu: '此日适合找那条线的 owner 要一个明确答复', tp: '此日适合提交材料、等结果', moving: '此日适合约一次正式沟通、当面汇报' },
+  contract: { kong: '此日适合补条款、把口头补成书面', mu: '此日适合解押 / 换担保 / 推审批链', tp: '此日适合要对方给验收或付款', moving: '此日适合面签、交换文本、走交割' },
+  lost: { kong: '此日信息会露头，适合翻旧线索、问人', mu: '此日适合翻死角、把被压住的地方掀开', tp: '此日适合回头再查一遍，容易一眼看到', moving: '此日适合出门沿线找回、问司机或店家' },
+  coop: { kong: '此日适合把分成、退出条款谈死', mu: '此日适合找对方决策层、把卡点捅开', tp: '此日适合定稿、签字', moving: '此日适合面谈、约饭局或正式会议' },
+  sales: { kong: '此日适合递材料、要一个明确的下一步', mu: '此日适合推审批、找真正的拍板人谈', tp: '此日适合催一次签单 / 确认预算', moving: '此日适合上门拜访、当面演示' },
+};
+
+export function buildTiming(chart: QimenChart, anchors: AnchorSpec[], scenario: ScenarioKey = 'business'): TimingWindow[] {
+  const TA = TIMING_ACTION[scenario] ?? TIMING_ACTION.business;
   const wins: TimingWindow[] = [];
   const seen = new Set<string>();
   const push = (w: TimingWindow) => {
@@ -958,100 +970,270 @@ export function buildTiming(chart: QimenChart, anchors: AnchorSpec[]): TimingWin
     wins.push(w);
   };
 
-  // 1) 空亡：冲空 / 填实
-  for (const k of chart.xunKong.zhi) {
-    const chong = ZHI_CHONG[k];
-    push({
-      label: `冲空 · ${chong}日`,
-      zhi: chong,
-      dates: nextDatesWithZhi(chart, [chong]),
-      reason: `旬空 ${chart.xunKong.text}，${chong} 冲 ${k} 为空亡被冲开（事情开始有动静、信息浮出）`,
-    });
-    push({
-      label: `填实 · ${k}日`,
-      zhi: k,
-      dates: nextDatesWithZhi(chart, [k]),
-      reason: `${k} 日填实旬空（缺口落地，可验收）`,
-    });
-  }
+  // V2：应期只钉“这一局真正带空 / 墓的用神锚点”，不无差别扫全盘旬空
+  const core = anchors.filter((a) => a.defects.some((d) => d.kind === '空亡' || d.kind === '入墓'));
 
-  // 2) 入墓：冲开墓库
-  for (const a of anchors) {
-    const mu = a.defects.find((d) => d.kind === '入墓');
-    if (mu) {
+  for (const a of core) {
+    if (a.defects.some((d) => d.kind === '空亡')) {
+      const kz = chart.xunKong.zhi[0];
+      const chong = ZHI_CHONG[kz];
+      push({
+        label: `冲空 · ${chong}日`,
+        zhi: chong,
+        dates: nextDatesWithZhi(chart, [chong]),
+        reason: `「${a.semantic}」落${chart.palaces[a.gong].name}乘旬空，${chong} 日冲开——这一头的缺口会露头`,
+        action: TA.kong,
+        core: true,
+      });
+    }
+    if (a.defects.some((d) => d.kind === '入墓')) {
       const ku = MU_ZHI_BY_GONG[a.gong];
       if (ku) {
         const chong = ZHI_CHONG[ku];
         push({
-          label: `冲墓 · ${chong}日（解${a.semantic}之锁）`,
+          label: `冲墓 · ${chong}日`,
           zhi: chong,
           dates: nextDatesWithZhi(chart, [chong]),
-          reason: `${a.semantic}落${chart.palaces[a.gong].name}入${ku}墓，${chong} 日冲开库门`,
+          reason: `「${a.semantic}」落${chart.palaces[a.gong].name}入${ku}墓，${chong} 日冲库——被锁住的那一环能拧开`,
+          action: TA.mu,
+          core: true,
         });
       }
     }
   }
 
-  // 3) 马星
+  if (!wins.length) {
+    const tp = chart.palaces[tianGanPalace(chart, chart.pillars.time.gan)];
+    const z = tp.zhi[0] ?? chart.maXing.zhi;
+    push({
+      label: `时干宫值日 · ${z}日`,
+      zhi: z,
+      dates: nextDatesWithZhi(chart, [z]),
+      reason: `核心锚点既无空也无墓，应期改看时干宫${tp.name}的值日——这一日事情最容易水落石出`,
+      action: TA.tp,
+      core: true,
+    });
+  }
+
   push({
     label: `马星动 · ${chart.maXing.zhi}日`,
     zhi: chart.maXing.zhi,
     dates: nextDatesWithZhi(chart, [chart.maXing.zhi]),
-    reason: `${chart.maXing.basis}：马星值日 → 位移、交接、物流、人员变动类事件高发`,
+    reason: chart.maXing.basis,
+    action: TA.moving,
   });
 
-  return wins;
+  // 只留最核心的 1~2 条
+  return wins.slice(0, 2);
 }
 
 /* ------------------------------------------------------------------ */
 /* ⑤ 预测方向 + 置信度                                                 */
 /* ------------------------------------------------------------------ */
 
-export function predict(chart: QimenChart, anchors: AnchorSpec[]): Inference['prediction'] {
-  const weighted = anchors.reduce((s, a) => s + a.weight * a.score, 0);
-  let p = 0.5 + 0.0035 * weighted;
-  const rationale: string[] = [];
+/* ---------------- V2：跨宫生克矢量 / 木桶熔断 / 三态战术门 ---------------- */
 
+const GEN5: Record<WuXing, WuXing> = { 木: '火', 火: '土', 土: '金', 金: '水', 水: '木' };
+const OVR5: Record<WuXing, WuXing> = { 木: '土', 土: '水', 水: '火', 火: '金', 金: '木' };
+
+/** 方向概率的映射斜率与枢轴：枢轴取随机时辰 S 的中位数，用于再中心化（平庸盘 = 50%） */
+const SCORE_SLOPE = 0.005;
+const SCORE_PIVOT = 22;
+
+/** 跨宫生克矢量：客（时干宫 / 目标）对主（日干宫 / 我） */
+function vectorOf(guest: WuXing, host: WuXing): { v: number; note: string } {
+  if (guest === host) return { v: 8, note: '主客比和：同频同速，推进不费劲，也不加速' };
+  if (GEN5[guest] === host) return { v: 18, note: '客生主：外部资源往你这边送，借得上力' };
+  if (GEN5[host] === guest) return { v: -12, note: '主生客：你在单向供给对方，越推越耗' };
+  if (OVR5[guest] === host) return { v: -22, note: '客克主：客观压制，用力越大被压回来越狠' };
+  return { v: -5, note: '主克客：你压得住，但每一分推进都要付攻坚成本' };
+}
+
+/** 各场景的“核心锚点”：木桶熔断优先看这些指定死穴 */
+const CORE_ANCHOR_IDS: Record<ScenarioKey, string[]> = {
+  business: ['capital'],
+  career: ['post'],
+  contract: ['doc', 'other'],
+  lost: ['item'],
+  coop: ['deal'],
+  sales: ['deal'],
+};
+
+export function predict(
+  chart: QimenChart,
+  anchors: AnchorSpec[],
+  scenario: ScenarioKey = 'business',
+  pattern?: { id: string; name: string } | null,
+): Inference['prediction'] {
+  const rationale: string[] = [];
+  const f = chart.flags;
+
+  // ① 加权结构分（底数）
+  const weighted = anchors.reduce((s, a) => s + a.weight * a.score, 0);
+  let S = weighted;
   rationale.push(
     `加权结构分 S = Σ(wᵢ·scoreᵢ) = ${anchors.map((a) => `${a.weight.toFixed(2)}×${a.score}`).join(' + ')} = ${weighted.toFixed(1)}`,
   );
-  rationale.push(`基础概率 p₀ = 0.5 + 0.0035·S = ${p.toFixed(3)}`);
 
-  if (chart.flags.fuYin || chart.flags.xingFuYin || chart.flags.menFuYin) {
-    const before = p;
-    p = 0.5 + (p - 0.5) * 0.45 - 0.06;
-    rationale.push(`伏吟修正：p = 0.5 + (p₀-0.5)×0.45 − 0.06 → ${before.toFixed(3)} → ${p.toFixed(3)}（死锁局：向 0.5 收缩，并偏向“维持现状 = 未达成”）`);
+  // ② 跨宫生克矢量（客＝时干宫，主＝日干宫）
+  const dayPalace = chart.palaces[tianGanPalace(chart, chart.pillars.day.gan)];
+  const timePalace = chart.palaces[tianGanPalace(chart, chart.pillars.time.gan)];
+  const vec = vectorOf(timePalace.wuxing, dayPalace.wuxing);
+  S += vec.v;
+  rationale.push(
+    `跨宫生克矢量（时干宫${timePalace.name}·${timePalace.wuxing} 对 日干宫${dayPalace.name}·${dayPalace.wuxing}）：${vec.v >= 0 ? '+' : ''}${vec.v} → S = ${S.toFixed(1)}（${vec.note}）`,
+  );
+
+  // ③ 木桶短板熔断：核心锚点见底，或任一锚点同时带两项以上四害（真死穴）→ 直接扣分，不许被平均。
+  //    非核心锚点“只是分低”不熔断——否则随机时辰里半数以上都会中招，熔断就失去稀缺性与指向性。
+  const coreIds = CORE_ANCHOR_IDS[scenario] ?? [];
+  const byScore = [...anchors].sort((a, b) => a.score - b.score);
+  const coreHit = anchors.find((a) => coreIds.includes(a.id) && (a.score <= -35 || a.defects.length >= 2));
+  const flawHit = byScore.find((a) => a.defects.length >= 2);
+  let shortBoard: Inference['prediction']['shortBoard'] = null;
+  if (coreHit || flawHit) {
+    const hit = (coreHit ?? flawHit)!;
+    const penalty = coreHit ? 35 : 25;
+    S -= penalty;
+    shortBoard = {
+      penalty,
+      anchor: hit.semantic,
+      reason: `${hit.semantic}${coreHit ? '（核心锚点）' : ''}${
+        hit.defects.length >= 2 ? `同时带 ${hit.defects.map((d) => d.kind).join(' + ')}` : ' 这一格能量见底'
+      }`,
+    };
+    rationale.push(`木桶熔断：${shortBoard.reason} → S − ${penalty} → ${S.toFixed(1)}（否决均值稀释）`);
   }
-  if (chart.flags.fanYin || chart.flags.xingFanYin || chart.flags.menFanYin) {
-    const before = p;
-    p = 0.5 + (p - 0.5) * 0.4;
-    rationale.push(`反吟修正：p = 0.5 + (p-0.5)×0.4 → ${before.toFixed(3)} → ${p.toFixed(3)}（震荡局：结论易翻转，向 0.5 收缩）`);
+
+  // ④ 方向概率：以随机时辰的中位结构分为枢轴做再中心化（平庸盘 = 五五开）
+  let p = 0.5 + SCORE_SLOPE * (S + SCORE_PIVOT);
+  rationale.push(
+    `方向概率 p = 0.5 + ${SCORE_SLOPE}×(S + ${SCORE_PIVOT}) = 0.5 + ${SCORE_SLOPE}×(${S.toFixed(1)} + ${SCORE_PIVOT}) = ${p.toFixed(3)}` +
+      `（枢轴 S₀ = ${SCORE_PIVOT}：随机时辰 S 的中位数就在这一带，平庸盘记作五五开，明确好于中位才过半）`,
+  );
+
+  // ⑤ 伏吟按场景分流：寻物 = 零位移（高概率找回）；进攻型 = 短期推不动（低概率 + 高确定性）
+  const isLost = scenario === 'lost';
+  const sameGong = tianGanPalace(chart, chart.pillars.day.gan) === tianGanPalace(chart, chart.pillars.time.gan);
+  let gateNote = '';
+  if (f.fuYin) {
+    if (isLost) {
+      p = Math.max(p, 0.8);
+      gateNote = '全局伏吟：星门原位 = 东西没动（零位移），高确定性地指向「还在原处」';
+    } else {
+      p = Math.min(p, 0.3);
+      gateNote = '全局伏吟：盘面锁死，短期推不动，高确定性判定「此局不宜发动」';
+    }
+    rationale.push(`伏吟·${isLost ? '寻物' : '进攻'}分流：${isLost ? 'p → max(p, 0.80)' : 'p → min(p, 0.30)'} → ${p.toFixed(3)}`);
   }
-  if (chart.flags.shiGanKongWang) {
-    const before = p;
-    p -= 0.08;
-    rationale.push(`时干空亡修正：p − 0.08 → ${before.toFixed(3)} → ${p.toFixed(3)}（结果未落地）`);
+  if (isLost && sameGong) {
+    p = Math.max(p, 0.8);
+    rationale.push('寻物·日时同宫：人和东西在同一宫位 = 没换地方 → p → max(p, 0.80)');
   }
-  if (chart.flags.shiGanRuMu) {
-    const before = p;
+  if (f.fanYin) {
+    p = 0.5 + (p - 0.5) * 0.75;
+    rationale.push(`反吟修正：p = 0.5 + (p−0.5)×0.75 → ${p.toFixed(3)}（局面来回翻，可信区间收窄）`);
+  }
+  if (f.shiGanKongWang) {
+    p -= 0.06;
+    rationale.push(`时干空亡：p − 0.06 → ${p.toFixed(3)}（结果没落地）`);
+  }
+  if (f.shiGanRuMu) {
     p -= 0.05;
-    rationale.push(`时干入墓修正：p − 0.05 → ${before.toFixed(3)} → ${p.toFixed(3)}（结果被锁库）`);
+    rationale.push(`时干入墓：p − 0.05 → ${p.toFixed(3)}（结果被锁住）`);
+  }
+
+  // ⑥ 范式强制对齐：命中 A/B/C 一律锁死负面（寻物 + 伏吟 属零位移语义，不参与翻转）
+  if (pattern && !(isLost && f.fuYin)) {
+    const before = p;
+    p = Math.min(p, 0.32);
+    rationale.push(`范式${pattern.id}「${pattern.name}」强制对齐：p ≤ 0.32 → ${before.toFixed(3)} → ${Math.min(before, 0.32).toFixed(3)}`);
   }
 
   p = Math.max(0.05, Math.min(0.95, p));
+
+  // ⑦ 置信度 = 信号清晰度（与概率 p 解耦）
+  let clarity = 52 + Math.min(34, Math.abs(S) * 0.16);
+  if (f.fuYin) clarity = Math.max(clarity, 78);
+  if (pattern) clarity = Math.max(clarity, 82);
+  if (shortBoard) clarity += 8;
+  if (f.fanYin) clarity -= 12;
+  if (f.shiGanKongWang || f.shiGanRuMu) clarity -= 6;
+  const confidence = Math.round(Math.max(50, Math.min(92, clarity)));
+  rationale.push(`置信度（信号清晰度）：由 |S|、门控强度、短板明确度综合 → ${confidence}%`);
+
   const verdict: 'yes' | 'no' = p >= 0.5 ? 'yes' : 'no';
-  let confidence = Math.round(Math.max(50, Math.min(90, Math.max(p, 1 - p) * 100)));
+  const state: Inference['prediction']['state'] = p > 0.62 ? 'go' : p < 0.38 ? 'nogo' : 'hold';
 
-  // 门控一票否决：全局伏吟 / 反吟 → 置信度封顶 60%
-  if (chart.flags.fuYin || chart.flags.fanYin) {
-    const before = confidence;
-    confidence = Math.min(confidence, 60);
-    rationale.push(
-      `门控一票否决：全局${chart.flags.fuYin ? '伏吟' : '反吟'}短路 → 置信度封顶 ${before > 60 ? `60%（原 ${before}%）` : `${confidence}%`}`,
-    );
-  }
+  return {
+    verdict,
+    probability: Number(p.toFixed(3)),
+    confidence,
+    weightedScore: Number(weighted.toFixed(1)),
+    rationale,
+    vector: vec.v,
+    vectorNote: vec.note,
+    shortBoard,
+    patternLocked: pattern ? pattern.id : null,
+    state,
+    gateNote,
+  };
+}
 
-  return { verdict, probability: Number(p.toFixed(3)), confidence, weightedScore: Number(weighted.toFixed(1)), rationale };
+/* ---------------- V2：寻物专属三维物理寻址雷达 ---------------- */
+
+const GAN_HINT: Record<string, string> = {
+  甲: '木架 / 衣柜顶层', 乙: '书本、毛巾这类绵软物里', 丙: '明亮处（窗台、灯下）',
+  丁: '插头、充电口附近', 戊: '厚重箱子底下', 己: '衣兜 / 垃圾桶边', 庚: '金属夹缝',
+  辛: '首饰盒、钥匙串旁', 壬: '有水的容器旁', 癸: '鞋柜、下水口附近',
+};
+
+export function buildLostRadar(chart: QimenChart): NonNullable<Inference['radar']> {
+  const tg = tianGanPalace(chart, chart.pillars.time.gan);
+  const dg = tianGanPalace(chart, chart.pillars.day.gan);
+  const p = chart.palaces[tg];
+  const f = chart.flags;
+  const sameGong = tg === dg;
+  const zero = f.fuYin || sameGong;
+  const moving = !zero && (f.fanYin || f.shiGanKongWang || chart.maXing.gong === tg);
+
+  const displacementText = zero
+    ? `零位移：${f.fuYin ? '全局伏吟、星门归位' : '日时同宫'}——东西根本没换地方。别往外找，就把常驻范围（家 / 工位 / 每天背的那个包）从头翻一遍。`
+    : moving
+      ? `在移动途中遗落：${f.fanYin ? '反吟' : f.shiGanKongWang ? '时干乘空' : '马星临时干宫'}——大概率是在路上、车上、换衣服那一刻掉的，别只守着一个地方翻。`
+      : '半静止：范围没跑远，但有几处平时不翻的死角没查过。';
+
+  const highSet = ['九天', '天冲', '景门', '天英', '开门'];
+  const lowSet = ['九地', '死门', '杜门', '太阴', '玄武', '天蓬'];
+  const high = highSet.includes(p.star) || highSet.includes(p.door) || highSet.includes(p.shen);
+  const low = lowSet.includes(p.star) || lowSet.includes(p.door) || lowSet.includes(p.shen);
+  const heightBand: 'high' | 'mid' | 'low' = high && !low ? 'high' : low ? 'low' : 'mid';
+  const heightText =
+    heightBand === 'high'
+      ? '高处：台面上、柜顶、书架上层——视线扫得到、但不是随手放的位置'
+      : heightBand === 'low'
+        ? '贴地：离地 50cm 以内、抽屉暗格、被东西盖住的阴影里'
+        : '中位：桌面、椅面、随手一搁的那种高度，看得见但容易略过';
+
+  const byWx: Record<WuXing, string> = {
+    木: '衣物口袋、布袋 / 纸袋夹层、书刊纸张堆里',
+    火: '插座、充电线、电器旁或灯下',
+    土: '杂物纸箱下、家具底部、地面缝隙',
+    金: '金属箱柜、钥匙抽屉、电子产品旁',
+    水: '洗手间、水槽边、杯瓶或饮水机旁',
+  };
+
+  return {
+    displacement: zero ? 'zero' : 'moving',
+    displacementText,
+    direction: `${p.direction}（时干落${p.name}）`,
+    heightBand,
+    heightText,
+    container: `${byWx[p.wuxing]}；再看这一层的盘干提示：${GAN_HINT[p.tianPanGan] ?? '随手放的地方'}。`,
+    shen: p.shen,
+    gongName: p.name,
+    note: `时干落${p.name}（${p.gua}，属${p.wuxing}），八神${p.shen}${p.shen === '玄武' ? '——玄武 = 被遮挡、视线外、可能被人挪过' : p.shen === '太阴' ? '——太阴 = 暗处、被东西压着' : ''}。`,
+  };
 }
 
 /* ------------------------------------------------------------------ */
@@ -1076,16 +1258,17 @@ export function buildNarrative(
   const pct = Math.round(prediction.probability * 100);
   const yes = prediction.verdict === 'yes';
 
+  const isLostN = scenario === 'lost';
   const verdictWord =
-    prediction.probability >= 0.65
-      ? '基本能成'
-      : prediction.probability >= 0.55
-        ? '偏能成，但还差一口气'
-        : prediction.probability >= 0.45
-          ? '说不好，五五开'
-          : prediction.probability >= 0.35
-            ? '偏不成'
-            : '基本成不了';
+    prediction.state === 'hold'
+      ? '拉锯挂起 · 需前置破局'
+      : prediction.state === 'go'
+        ? isLostN
+          ? '东西没走远，按下面的位置去找'
+          : '这一局站在你这边，可以动手'
+        : isLostN
+          ? '不乐观，东西多半已不在原处'
+          : '这一局不成，别硬推';
 
   const shape = (a: Inference['anchors'][number]) =>
     a.score >= 30 ? '很顺' : a.score >= 10 ? '算顺' : a.score > -10 ? '不功不过' : a.score > -30 ? '有点吃瘪' : '很糟';
@@ -1144,7 +1327,7 @@ export function buildNarrative(
     },
     {
       label: '⑦ 这句结论怎么读',
-      text: `现在写下的判断是「${yes ? '成' : '不成'}」。别把 ${prediction.confidence}% 当成成功率——它说的是“我对这个方向有多确定”（50% 等于瞎猜）；真正说“能成”的可能性是 ${pct}%。`,
+      text: `现在写下的判断是「${yes ? '成' : '不成'}」。置信度说的是“信号有多清晰”，不是“成功率”——两件事，别混。这句封存后不能再改，到期只录 True / False。`,
     },
   ];
 
@@ -1165,8 +1348,24 @@ export function interpret(chart: QimenChart, scenario: ScenarioKey): Inference {
   const contradiction = diagnose(chart, anchors, scenario);
   const mediators = buildMediators(chart, anchors, scenario);
   const strategies = buildStrategies(chart, anchors, contradiction, mediators, scenario);
-  const timing = buildTiming(chart, anchors);
-  const prediction = predict(chart, anchors);
+  const timing = buildTiming(chart, anchors, scenario);
+  const prediction = predict(chart, anchors, scenario, contradiction.pattern);
+
+  // V2：三态战术门 —— 拉锯区间必须给出对冲双方与唯一放行条件，不许说“五五开”
+  if (prediction.state === 'hold') {
+    const sortedByScore = [...anchors].sort((a, b) => b.score - a.score);
+    const top = sortedByScore[0];
+    const low = sortedByScore[sortedByScore.length - 1];
+    prediction.hold = {
+      conflict:
+        `「${top.semantic}」这条线是通的${top.defects.length ? `（只是还带着 ${top.defects.map((d) => d.kind).join('、')}）` : ''}，` +
+        `但「${low.semantic}」这一头掉链子${low.defects.length ? `（${low.defects.map((d) => d.semantic).join('、')}）` : '，给不上力'}` +
+        ` —— 正负正好对冲，账面既不能判成、也不能判败。`,
+      release: strategies[0]
+        ? `唯一放行条件：${strategies[0].title}——这一条没做完之前，一律不许签约 / 投入 / 表态。`
+        : '唯一放行条件：补齐最弱那一项之前，一律不许签约 / 投入 / 表态。',
+    };
+  }
 
   const critical = gates.filter((g) => g.hit && g.severity === 'critical');
   const warns = gates.filter((g) => g.hit && (g.severity === 'warn' || g.severity === 'info'));
@@ -1203,6 +1402,7 @@ export function interpret(chart: QimenChart, scenario: ScenarioKey): Inference {
     scenario,
     scenarioLabel: SCENARIOS[scenario].label,
     narrative,
+    radar: scenario === 'lost' ? buildLostRadar(chart) : null,
     anchors,
     gates,
     gatesSummary: summary,
@@ -1210,6 +1410,7 @@ export function interpret(chart: QimenChart, scenario: ScenarioKey): Inference {
     contradiction: {
       title: contradiction.title,
       detail: contradiction.detail,
+      evidence: contradiction.pattern ? contradiction.evidence : undefined,
       kind: contradiction.kind,
       patternId: contradiction.pattern?.id,
       patternName: contradiction.pattern?.name,
@@ -1358,7 +1559,7 @@ export function buildMediators(chart: QimenChart, anchors: AnchorSpec[], scenari
       examples: MEDIATOR_EXAMPLES[scenario] ?? role.examples,
       text:
         `${attacker}克${defender}，硬碰硬只会互相消耗；通关五行取「${element}」（${attacker}生${element}，${element}生${defender}）。` +
-        `盘面载体：${best ? `${chart.palaces[best.gong].name} · ${best.carrier}（能量 ${best.score}）` : '无'}。`,
+        `盘面载体：${best ? `${chart.palaces[best.gong].name} · ${best.carrier}` : '无'}。`,
     });
   }
   return out;

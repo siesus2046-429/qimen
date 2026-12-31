@@ -139,6 +139,23 @@ export interface TimingWindow {
   zhi: string;
   dates: string[];
   reason: string;
+  /** V2：此日该干什么 */
+  action?: string;
+  /** V2：是否由核心锚点的空 / 墓推出 */
+  core?: boolean;
+}
+
+/** V2：寻物场景专属的三维物理寻址雷达 */
+export interface LostRadar {
+  displacement: 'zero' | 'moving';
+  displacementText: string;
+  direction: string;
+  heightBand: 'high' | 'mid' | 'low';
+  heightText: string;
+  container: string;
+  shen: string;
+  gongName: string;
+  note: string;
 }
 
 export interface Prediction {
@@ -147,6 +164,19 @@ export interface Prediction {
   confidence: number;
   weightedScore: number;
   rationale: string[];
+  /** V2：跨宫生克矢量分（客＝时干宫，主＝日干宫） */
+  vector: number;
+  vectorNote: string;
+  /** V2：木桶短板熔断 */
+  shortBoard: { penalty: number; anchor: string; reason: string } | null;
+  /** V2：命中范式 A/B/C 时的锁定标记 */
+  patternLocked: string | null;
+  /** V2：三态战术门 GO / NO-GO / CONDITIONAL HOLD */
+  state: 'go' | 'nogo' | 'hold';
+  /** V2：拉锯挂起时的对冲叙述与唯一放行条件 */
+  hold?: { conflict: string; release: string } | null;
+  /** V2：伏吟 / 同宫等门控的场景化判定说明 */
+  gateNote?: string;
 }
 
 /** 五行通关算子：A 克 B 时，取 A 所生、且能生 B 的那一行（中介） */
@@ -173,6 +203,8 @@ export interface Inference {
   contradiction: {
     title: string;
     detail: string;
+    /** 范式判据（原样留出处，仅用于算式溯源） */
+    evidence?: string;
     kind: 'conflict' | 'support' | 'mixed';
     patternId?: string;
     patternName?: string;
@@ -186,6 +218,8 @@ export interface Inference {
     chain: { label: string; text: string }[];
     action: string;
   };
+  /** V2：寻物场景的三维寻址雷达（其它场景为 null） */
+  radar: LostRadar | null;
   /** 门控一票否决短路（全局伏吟 / 反吟） */
   shortCircuit: boolean;
   strategies: StrategyItem[];
