@@ -244,6 +244,30 @@ export const SCENARIOS: Record<ScenarioKey, ScenarioDef> = {
       },
     ],
   },
+  sales: {
+    key: 'sales',
+    label: '业务拓展与销售',
+    desc: '拓客 / 新市场 / 大单 / 渠道代理',
+    questionExample: 'Q1 内能否新签 3 家区域代理？',
+    anchors: [
+      {
+        id: 'subject', label: '当事人', semantic: '当事人', rule: '日干天盘落宫', weight: 0.3,
+        pick: (c) => ({ gong: tianGanPalace(c, c.pillars.day.gan), basis: `日干 ${c.pillars.day.gan} 天盘落宫` }),
+      },
+      {
+        id: 'target', label: '目标客户 / 新市场', semantic: '目标客户', rule: '时干天盘落宫', weight: 0.25,
+        pick: (c) => ({ gong: tianGanPalace(c, c.pillars.time.gan), basis: `时干 ${c.pillars.time.gan} 天盘落宫` }),
+      },
+      {
+        id: 'deal', label: '成交 / 订单', semantic: '成交通道', rule: '生门落宫', weight: 0.25,
+        pick: (c) => ({ gong: gongOfDoor(c, '生门'), basis: '生门落宫（成交 / 产出）' }),
+      },
+      {
+        id: 'authority', label: '拍板人', semantic: '拍板权', rule: '值符落宫', weight: 0.2,
+        pick: (c) => ({ gong: c.zhiFu.gong, basis: '值符宫（最终签批的那个人）' }),
+      },
+    ],
+  },
 };
 
 export const SCENARIO_LIST: ScenarioDef[] = Object.values(SCENARIOS);
@@ -459,7 +483,26 @@ export interface Contradiction {
   generic: { title: string; detail: string };
 }
 
-export function diagnose(chart: QimenChart, anchors: AnchorSpec[]): Contradiction {
+/* 矛盾详述的收尾句：同一个“通道在、供给端失效”，六个场景的说法不一样 */
+function supplyPhrase(scenario: ScenarioKey): string {
+  const tail: Record<ScenarioKey, string> = {
+    business:
+      '结论：机会不是不存在，而是“通道在、供给端失效”——账面预期和实际现金流供给之间存在断点，不能按通道畅通来定价。',
+    career:
+      '结论：机会不是不存在，而是“通道在、兑现能力失效”——口头认可和真正落到你头上的名额、预算之间存在断点，不能按“领导答应了”来算。',
+    contract:
+      '结论：不是没有约定，而是“条款在、履行能力失效”——纸面权利和对方真实的履约能力之间存在断点，不能按“写了就算”来定价。',
+    lost:
+      '结论：不是完全没有线索，而是“方向在、线索本身失效”——印象里的位置和东西实际的位置之间存在断点，不能按“我记得放在那”去找。',
+    coop:
+      '结论：不是谈不拢，而是“框架在、兑现能力失效”——意向和真正落到分工、分成上的投入之间存在断点，不能按“说好了”来推进。',
+    sales:
+      '结论：不是没人要，而是“线索在、成交能力失效”——客户的口头兴趣和真正落到预算、签字上的动作之间存在断点，不能按“他挺有意向”来排单。',
+  };
+  return tail[scenario] ?? tail.business;
+}
+
+export function diagnose(chart: QimenChart, anchors: AnchorSpec[], scenario: ScenarioKey = 'business'): Contradiction {
   const subject = anchors[0];
   const sp = chart.palaces[subject.gong];
 
@@ -497,7 +540,7 @@ export function diagnose(chart: QimenChart, anchors: AnchorSpec[]): Contradictio
       `形式关系上，${worst.anchor.semantic}所在${wp.name}（${wp.wuxing}）对主体宫${sp.name}（${sp.wuxing}）是「${REL_TEXT[worst.rel]}」，` +
       `说明这条路径在结构上是通的；但该宫能量仅 ${wp.score}（健康度 ${worst.anchor.health}），` +
       `${defectsTxt === '无明显缺陷' ? '能量偏低' : `带 ${defectsTxt}`}。` +
-      `结论：机会不是不存在，而是“通道在、供给端失效”——账面预期和实际现金流供给之间存在断点，不能按通道畅通来定价。`;
+      supplyPhrase(scenario);
   } else if (worstGap < -0.35) {
     kind = 'support';
     title = `${worst.anchor.semantic}虽处「${REL_TEXT[worst.rel]}」，但节点本身强健（能量 ${wp.score}），是真正承接点`;
@@ -529,88 +572,358 @@ export function diagnose(chart: QimenChart, anchors: AnchorSpec[]): Contradictio
   return { title, detail, kind, list, generic };
 }
 
+/* ------------------------------------------------------------------ */
+/* 场景化策略措辞：同一类毛病，不同场景该说的话不一样                    */
+/* ------------------------------------------------------------------ */
+
+interface ScenarioCopy {
+  kongWang: (names: string) => StrategyItem;
+  menPo: () => StrategyItem;
+  jiXing: () => StrategyItem;
+  ruMu: () => StrategyItem;
+  fuYin: () => StrategyItem;
+  fanYin: () => StrategyItem;
+  acceptance: () => StrategyItem;
+  clean: () => StrategyItem;
+}
+
+/* 通关算子的“用法举例”也按场景换：寻物不该出现律师函与审计 */
+const MEDIATOR_EXAMPLES: Partial<Record<ScenarioKey, string>> = {
+  career: '找一个不直接相关的中间人（跨部门同事、HR、更高一层的 leader）替你把话递上去',
+  contract: '通过律师、公证或居间方走形式，别自己硬顶',
+  lost: '换个视角或换个人来接手找（前台、服务台、同事、店家），或改走另一条回溯路径',
+  coop: '引入有裁决权或有资源的第三方（平台方、共同投资人、行业熟人）做接口',
+  sales: '通过内部支持（售前、技术顾问、高层背书）或客户方内部的推进者替你说话',
+};
+
+export const SCENARIO_COPY: Record<ScenarioKey, ScenarioCopy> = {
+  business: {
+    kongWang: (names) => ({
+      title: `补缺口：把「${names}」从口头变成可核验凭证`,
+      detail:
+        '空亡 = 账面有、落地无。要求对方提供对账单、银行流水、验收单、第三方审计或保证金；把付款/交付拆成里程碑，每个里程碑对应一份可验证文件。核验日以应期窗口为准，不用“再等等看”。',
+      tag: '尽调',
+    }),
+    menPo: () => ({
+      title: '降载：门迫是“强度 × 承载力”失配，不是态度问题',
+      detail:
+        '过载通道继续加码只会加速反噬。压缩规模（金额、账期、人力）、拉长周期、把一次性承诺改成阶段性承诺；同时给这条通道设置硬上限（止损线），触发即停，不做情感加码。',
+      tag: '止损',
+    }),
+    jiXing: () => ({
+      title: '拆内耗：击刑指出内部摩擦 / 结构性断裂点',
+      detail:
+        '把责任边界、分成比例、验收口径写成书面条款；单一依赖（单一客户、单一供应商、单一关键人）要做备份或替换测试；必要时引入第三方（律师、监理、平台方）做仲裁接口，避免用“关系”替代机制。',
+      tag: '结构',
+    }),
+    ruMu: () => ({
+      title: '解锁定：入墓 = 资产 / 权限 / 结论被冻结',
+      detail:
+        '先确认被锁的是什么：押金、保证金、审批权、账号权限还是应收款。解押、置换担保、缩短账期、拆分审批链；在解锁动作完成前，不追加新的投入或承诺。',
+      tag: '止损',
+    }),
+    fuYin: () => ({
+      title: '伏吟：不做结构性变更，用时间换空间',
+      detail:
+        '星门回原位的局，任何“主动出击”都会被弹回。当前最优动作是维持现状、守住既有现金、把决策推迟到应期窗口；如果必须动作，只做可撤销的小额动作。',
+      tag: '节奏',
+    }),
+    fanYin: () => ({
+      title: '反吟：避免一次性重注，用可逆试探换信息',
+      detail:
+        '反吟局的结论会来回翻转。把大额承诺拆成 2–3 个可撤销的小额节点，每个节点结束后重新评估；设置 3 周内的复盘点，别用“已经决定了”绑架自己。',
+      tag: '节奏',
+    }),
+    acceptance: () => ({
+      title: '把验收标准写成可量化条款',
+      detail:
+        '结果算子落空 / 入墓时，“应该会好”是无效论据。定义清楚：金额、数量、验收人、验收日期、违约后果。缺一项，这条预测就不具备可证伪性。',
+      tag: '信息',
+    }),
+    clean: () => ({
+      title: '结构无硬伤：按计划推进并锁定窗口',
+      detail: '四个用神节点无空、无迫、无刑、无墓，且门控未触发死锁 / 震荡。按既定节奏执行，在应期窗口前完成关键动作，并在截止日当天结案复盘。',
+      tag: '节奏',
+    }),
+  },
+  career: {
+    kongWang: (names) => ({
+      title: `补凭据：把「${names}」的承诺落到纸面`,
+      detail:
+        '职场里的空亡 = 口头答应、名额没批、文件没下。把汇报材料、KPI 口径、上级许诺都换成邮件/会议纪要确认；晋升要靠能拿得出来的业绩证据，不能靠“领导说会考虑”。',
+      tag: '信息',
+    }),
+    menPo: () => ({
+      title: '降调：别用加班时长硬顶',
+      detail:
+        '门迫 = 劲使太满、方向别扭。这时候加量只会显得难带。把产出收敛到一两件能被拍板人看见的事，其他先做减法；不在流程里跟人较劲。',
+      tag: '止损',
+    }),
+    jiXing: () => ({
+      title: '拆内耗：别在一条线里死磕',
+      detail:
+        '击刑 = 内部关系摩擦。先分清楚谁是决策人、谁在拖、矛盾是流程问题还是人的问题；能书面说清就别靠饭局；必要时找 HR 或更高一层当仲裁接口。',
+      tag: '结构',
+    }),
+    ruMu: () => ({
+      title: '解锁定：卡住的是权限还是名额',
+      detail:
+        '入墓 = 权限 / 编制 / 预算被冻结。弄清楚卡在哪一环（编制、预算、审批），直接找那条线的 owner 要一个明确答复；解锁前别再额外加码承诺。',
+      tag: '止损',
+    }),
+    fuYin: () => ({
+      title: '伏吟：这轮别换赛道，先把现有的事做扎实',
+      detail:
+        '组织里位置一动就反弹的时期（编制冻了、领导在观望）。不主动提转岗、不越级汇报；把手上的事做到可看见，把下一次沟通留到应期窗口。真要动，只做可撤回的小动作（试听、内部转岗面试）。',
+      tag: '节奏',
+    }),
+    fanYin: () => ({
+      title: '反吟：评估口径会来回变，别把话说死',
+      detail:
+        '这阵子风向容易翻烧饼（政策、上级、KPI 都可能改）。别在会上把话说绝；承诺分步给，每次沟通后留一份纪要，方便风向变了还能兜回来。',
+      tag: '节奏',
+    }),
+    acceptance: () => ({
+      title: '把晋升 / 考核的验收标准问到明确',
+      detail:
+        '结果没落地之前，“应该有戏”是无效论据。把标准问清楚：具体指标、谁来评、什么时候出结果、不达标会怎样；落成邮件或会议纪要，缺哪条就补哪条。',
+      tag: '信息',
+    }),
+    clean: () => ({
+      title: '结构无硬伤：按原计划推进，评审前把纸面证据补齐',
+      detail: '没有空、迫、刑、墓这类硬伤，也没踩到死锁。按现在的节奏做就行；到窗口期前后主动汇报一次，评审前把业绩、指标口径、上级认可都落成可查的记录。',
+      tag: '节奏',
+    }),
+  },
+  contract: {
+    kongWang: (names) => ({
+      title: `补条款：把「${names}」写进书面`,
+      detail:
+        '合同里的空亡 = 说过了但没落纸。口头承诺、微信里的话，争议时都不作数。补补充协议、写清验收标准与违约后果，把付款节点绑在可验证的交付件上。',
+      tag: '尽调',
+    }),
+    menPo: () => ({
+      title: '降对抗：别把谈判推成硬碰硬',
+      detail:
+        '门迫 = 力度压过了对方的承载力。对方已经在顶，再加压只会把履约变成对抗。把一次性大条件拆成阶段性条件，给对方留台阶。',
+      tag: '止损',
+    }),
+    jiXing: () => ({
+      title: '拆条款内耗：谁签、谁验、谁付',
+      detail:
+        '击刑 = 条文之间互相打架。责任、验收、违约三处口径要统一；有矛盾条款先改掉，别等出事再解释。',
+      tag: '结构',
+    }),
+    ruMu: () => ({
+      title: '解冻结：别让程序卡死实体权利',
+      detail:
+        '入墓 = 审批链 / 担保 / 账户被锁。先解押或换担保方式，避开“等内部流程”的无期限等待；解锁前不追加付款。',
+      tag: '止损',
+    }),
+    fuYin: () => ({
+      title: '伏吟：别急着改条款结构，先冻结现状',
+      detail:
+        '对方现在动不了、或内部流程卡着的阶段。别抢先发起谈判或单方变更；先把履行现状固定下来（函件、往来记录、时间戳），等应期窗口再谈修改。',
+      tag: '节奏',
+    }),
+    fanYin: () => ({
+      title: '反吟：对方立场会反复，每一步都留退路',
+      detail:
+        '对方可能今天同意明天否认。所有让步都要写成书面、附条件；谈判节奏不要一口气给完，留出可以收回的余地。',
+      tag: '节奏',
+    }),
+    acceptance: () => ({
+      title: '把“履行完了没有”写成可查的标准',
+      detail:
+        '结果条款没落地时，“履行得差不多了”不算数。写清交付物、验收人、验收日期、逾期后果；每完成一段签一次确认单。',
+      tag: '信息',
+    }),
+    clean: () => ({
+      title: '结构无硬伤：按时间表履行，每个节点留书面确认',
+      detail: '条款与履行都没触礁，按原节奏走；每完成一段签一次确认单，别省验收件，免得后面靠口头回忆。',
+      tag: '节奏',
+    }),
+  },
+  lost: {
+    kongWang: (names) => ({
+      title: `补回忆：把「${names}」的线索补齐`,
+      detail:
+        '空亡 = 线索对不上号。别凭印象找：把时间线写出来（最后一次见到是什么时候、穿的什么、走过哪条路），翻当时的付款记录和照片反推位置；找当天见过你的人问一句。',
+      tag: '信息',
+    }),
+    menPo: () => ({
+      title: '换找法：方向不对，再用劲也白搭',
+      detail:
+        '门迫 = 力气用错方向。反复翻同一个地方只会越来越焦躁。换成倒序回溯（最后动过的地方往前推），或者换人换视角再看一遍。',
+      tag: '止损',
+    }),
+    jiXing: () => ({
+      title: '别赌气：越急越找不到',
+      detail:
+        '击刑 = 自己跟自己较劲。先停下反复翻找同一处，把“肯定在车里”这类执念放掉；公共场合先问前台、服务台、失物招领。',
+      tag: '结构',
+    }),
+    ruMu: () => ({
+      title: '翻暗处：被压住的地方先查',
+      detail:
+        '入墓 = 被东西盖住、塞进角落。重点查地缝、箱底、包夹层、座椅下方、充电口附近这类平时不会扫一眼的地方。',
+      tag: '止损',
+    }),
+    fuYin: () => ({
+      title: '伏吟：别乱动，坐下来把时间线捋一遍',
+      detail:
+        '这种事上越折腾越乱（东西自己不会移动，是你反复翻找把现场翻乱了）。先别新增翻找范围，把最后一次见它的时间、动作、路线按顺序写下来；等应期那几天再回头，往往一眼看到。',
+      tag: '节奏',
+    }),
+    fanYin: () => ({
+      title: '反吟：记忆和判断会反复，别只信一个印象',
+      detail:
+        '“我记得明明放这儿了”这种判断容易来回摇摆。把每次想起来的说法写下时间，给它们打上可信度；别把全部希望压在一条记忆上，两条线索同时找。',
+      tag: '节奏',
+    }),
+    acceptance: () => ({
+      title: '把“找到了”先定义清楚，才知道该查什么',
+      detail:
+        '结果没落地前，“应该还在家里”是无效判断。先把范围说死：哪几间房、哪几件衣服、哪几个包、哪些时间点之后没动过；列完齐活，就按清单逐项销号，避免反复猜。',
+      tag: '信息',
+    }),
+    clean: () => ({
+      title: '结构无硬伤：按原来的找法继续，别中途改主意',
+      detail: '这一局没有明显短板。把搜索范围固定下来，按原路线走完一遍；别一会儿翻车里一会儿翻柜子，注意力散了更找不到。',
+      tag: '节奏',
+    }),
+  },
+  coop: {
+    kongWang: (names) => ({
+      title: `补条款：把「${names}」的分成与义务写实`,
+      detail:
+        '合作关系里的空亡 = 意向热、条款空。出资、分工、分成、退出这四项，没写进协议的一律当作没有；先出备忘录再谈细则。',
+      tag: '尽调',
+    }),
+    menPo: () => ({
+      title: '降对抗：别拿强势条款压人',
+      detail:
+        '门迫 = 条件开过头，对方接不住。强压式条款就算签了也难履约，把独占、排他这类硬条件改成阶段性兑现。',
+      tag: '止损',
+    }),
+    jiXing: () => ({
+      title: '拆内耗：先把谁说了算定清楚',
+      detail:
+        '击刑 = 决策口径打架。谁签字、谁定优先级、起分歧怎么断，先写清楚再谈钱；可以引入一个有裁决权的中间人。',
+      tag: '结构',
+    }),
+    ruMu: () => ({
+      title: '解锁定：先把决策卡点捅开',
+      detail:
+        '入墓 = 关键人或决策被压住（内部审批没过、资源没到位）。给对接人准备好能往上递的说明材料，别只跟你面前那个人谈。',
+      tag: '止损',
+    }),
+    fuYin: () => ({
+      title: '伏吟：先不动结构，把现状维持住',
+      detail:
+        '对方决策层被卡着、或内部意见不一的阶段。不要硬推签约或调整分成比例；维持现有合作节奏，把瓶颈记录成证据，等应期窗口再谈。',
+      tag: '节奏',
+    }),
+    fanYin: () => ({
+      title: '反吟：对方态度会来回，条款别一次给死',
+      detail:
+        '反吟局里同一件事会被反复推翻。把合作条件拆成阶段，每阶段设一个复盘点；不要一次让出全部筹码。',
+      tag: '节奏',
+    }),
+    acceptance: () => ({
+      title: '把分工与分成写成可验收的条款',
+      detail:
+        '结果没落地前，“说好一起干”是无效论据。写明各自投入、分成比例、结算周期、退出情形；每一条都要有能对照的凭证。',
+      tag: '信息',
+    }),
+    clean: () => ({
+      title: '结构无硬伤：按原节奏推进，沟通留痕',
+      detail: '合作结构没有明显毛病。维持既有节奏，每次沟通留一份纪要；实质让步等到应期窗口再谈，现在不必先让。',
+      tag: '节奏',
+    }),
+  },
+  sales: {
+    kongWang: (names) => ({
+      title: `补证据：把「${names}」变成对方拿得走的凭据`,
+      detail:
+        '销售里的空亡 = 客户嘴上说有兴趣，预算其实没批。别只留一句“后续联系”，递出去一份能带走的材料（报价单、同类案例、试用账号、排期表），并要到明确的下一步时间点。',
+      tag: '信息',
+    }),
+    menPo: () => ({
+      title: '降攻势：跟太急会把单子压黄',
+      detail:
+        '门迫 = 推进力度超过对方的承受。连环电话、频繁催促会把客户推到防御姿态；把节奏调成对方能接的频率，先接住他的顾虑再谈成交。',
+      tag: '止损',
+    }),
+    jiXing: () => ({
+      title: '拆内耗：先确认谁真的能拍板',
+      detail:
+        '击刑 = 内部口径打架，或有人暗中拆台。弄清楚谁是最终签批人、谁总在说“再看看”；同一份方案不要出现两种报价。',
+      tag: '结构',
+    }),
+    ruMu: () => ({
+      title: '解锁定：卡住的是预算还是流程',
+      detail:
+        '入墓 = 单子被冻结（预算年度、采购流程、上一级审批）。找到卡点上的负责人，递一份能继续往上走的书面申请，别只在原对接人那里催。',
+      tag: '止损',
+    }),
+    fuYin: () => ({
+      title: '伏吟：这阵子别硬推，先把手上的线索焐热',
+      detail:
+        '客户内部没动静、预算没批的阶段。别频繁催单、别再铺新线索；把已有的客户资料补齐（决策链、痛点、报价口径），等应期窗口再启动推进。',
+      tag: '节奏',
+    }),
+    fanYin: () => ({
+      title: '反吟：客户的答复会反复，别把资源一次押上',
+      detail:
+        '同一单可能今天说成、明天喊停。把方案拆成可撤回的节点（先小范围试点、先签框架），不要一次押上全部折扣和人力。',
+      tag: '节奏',
+    }),
+    acceptance: () => ({
+      title: '把客户的“下一步”写成明确条件',
+      detail:
+        '结果没落地前，“他们挺有意向”是无效判断。把下一步落实到：什么时间、谁签字、签什么、金额多少；没有这一步的商机不算商机。',
+      tag: '信息',
+    }),
+    clean: () => ({
+      title: '结构无硬伤：按原计划推进，主动提“下一步”',
+      detail: '没有明显短板。先把客户的决策链补齐（谁签字、预算在哪），到窗口期主动约一次“下一步”的确认，别只等对方回消息。',
+      tag: '节奏',
+    }),
+  },
+};
+
 export function buildStrategies(
   chart: QimenChart,
   anchors: AnchorSpec[],
   contradiction: Contradiction,
   mediators: Mediator[] = [],
+  scenario: ScenarioKey = 'business',
 ): StrategyItem[] {
   const out: StrategyItem[] = [];
+  const cp = SCENARIO_COPY[scenario] ?? SCENARIO_COPY.business;
   const allDefects = anchors.flatMap((a) => a.defects.map((d) => ({ ...d, anchor: a })));
   const has = (k: Defect['kind']) => allDefects.some((d) => d.kind === k);
   const f = chart.flags;
 
   if (has('空亡')) {
     const names = Array.from(new Set(allDefects.filter((d) => d.kind === '空亡').map((d) => d.anchor.semantic))).join('、');
-    out.push({
-      title: `补缺口：把「${names}」从口头变成可核验凭证`,
-      detail:
-        '空亡 = 账面有、落地无。要求对方提供对账单、银行流水、验收单、第三方审计或保证金；把付款/交付拆成里程碑，每个里程碑对应一份可验证文件。核验日以应期窗口为准，不用“再等等看”。',
-      tag: '尽调',
-    });
+    out.push(cp.kongWang(names));
   }
-  if (has('门迫')) {
-    out.push({
-      title: '降载：门迫是“强度 × 承载力”失配，不是态度问题',
-      detail:
-        '过载通道继续加码只会加速反噬。压缩规模（金额、账期、人力）、拉长周期、把一次性承诺改成阶段性承诺；同时给这条通道设置硬上限（止损线），触发即停，不做情感加码。',
-      tag: '止损',
-    });
-  }
-  if (has('击刑')) {
-    out.push({
-      title: '拆内耗：击刑指出内部摩擦 / 结构性断裂点',
-      detail:
-        '把责任边界、分成比例、验收口径写成书面条款；单一依赖（单一客户、单一供应商、单一关键人）要做备份或替换测试；必要时引入第三方（律师、监理、平台方）做仲裁接口，避免用“关系”替代机制。',
-      tag: '结构',
-    });
-  }
-  if (has('入墓')) {
-    out.push({
-      title: '解锁定：入墓 = 资产 / 权限 / 结论被冻结',
-      detail:
-        '先确认被锁的是什么：押金、保证金、审批权、账号权限还是应收款。解押、置换担保、缩短账期、拆分审批链；在解锁动作完成前，不追加新的投入或承诺。',
-      tag: '止损',
-    });
-  }
+  if (has('门迫')) out.push(cp.menPo());
+  if (has('击刑')) out.push(cp.jiXing());
+  if (has('入墓')) out.push(cp.ruMu());
   for (const m of mediators) {
     out.push({
       title: `通关算子：引入「${m.element}」属性中介（${m.role}）`,
-      detail: `${m.text} 用法：不要由你本人直接去硬压 / 硬顶，把这一环交给具备「${m.element}」属性的第三方或机制去承接——${m.examples}。`,
+      detail: `${m.text} 用法：不要由你本人直接去硬压 / 硬顶，把这一环交给具备「${m.element}」属性的第三方或机制去承接——${MEDIATOR_EXAMPLES[scenario] ?? m.examples}。`,
       tag: '通关',
     });
   }
-  if (f.fuYin || f.xingFuYin || f.menFuYin) {
-    out.push({
-      title: '伏吟：不做结构性变更，用时间换空间',
-      detail:
-        '星门回原位的局，任何“主动出击”都会被弹回。当前最优动作是维持现状、守住既有现金、把决策推迟到应期窗口；如果必须动作，只做可撤销的小额动作。',
-      tag: '节奏',
-    });
-  }
-  if (f.fanYin || f.xingFanYin || f.menFanYin) {
-    out.push({
-      title: '反吟：避免一次性重注，用可逆试探换信息',
-      detail:
-        '反吟局的结论会来回翻转。把大额承诺拆成 2–3 个可撤销的小额节点，每个节点结束后重新评估；设置 3 周内的复盘点，别用“已经决定了”绑架自己。',
-      tag: '节奏',
-    });
-  }
-  if (f.shiGanKongWang || f.shiGanRuMu) {
-    out.push({
-      title: '把验收标准写成可量化条款',
-      detail:
-        '结果算子落空 / 入墓时，“应该会好”是无效论据。定义清楚：金额、数量、验收人、验收日期、违约后果。缺一项，这条预测就不具备可证伪性。',
-      tag: '信息',
-    });
-  }
-  if (!out.length) {
-    out.push({
-      title: '结构无硬伤：按计划推进并锁定窗口',
-      detail: '四个用神节点无空、无迫、无刑、无墓，且门控未触发死锁 / 震荡。按既定节奏执行，在应期窗口前完成关键动作，并在截止日当天结案复盘。',
-      tag: '节奏',
-    });
-  }
+  if (f.fuYin || f.xingFuYin || f.menFuYin) out.push(cp.fuYin());
+  if (f.fanYin || f.xingFanYin || f.menFanYin) out.push(cp.fanYin());
+  if (f.shiGanKongWang || f.shiGanRuMu) out.push(cp.acceptance());
+  if (!out.length) out.push(cp.clean());
   return out;
 }
 
@@ -742,15 +1055,116 @@ export function predict(chart: QimenChart, anchors: AnchorSpec[]): Inference['pr
 }
 
 /* ------------------------------------------------------------------ */
+/* 通俗解说：一句话结论 + 口语化推论链                                    */
+/* ------------------------------------------------------------------ */
+
+export function buildNarrative(
+  chart: QimenChart,
+  scenario: ScenarioKey,
+  anchors: Inference['anchors'],
+  gatesSummary: Inference['gatesSummary'],
+  contradiction: { title: string; detail: string },
+  mediators: Inference['mediators'],
+  strategies: Inference['strategies'],
+  timing: Inference['timing'],
+  prediction: Inference['prediction'],
+  shortCircuit: boolean,
+): Inference['narrative'] {
+  const sorted = [...anchors].sort((a, b) => b.score - a.score);
+  const best = sorted[0];
+  const worst = sorted[sorted.length - 1];
+  const pct = Math.round(prediction.probability * 100);
+  const yes = prediction.verdict === 'yes';
+
+  const verdictWord =
+    prediction.probability >= 0.65
+      ? '基本能成'
+      : prediction.probability >= 0.55
+        ? '偏能成，但还差一口气'
+        : prediction.probability >= 0.45
+          ? '说不好，五五开'
+          : prediction.probability >= 0.35
+            ? '偏不成'
+            : '基本成不了';
+
+  const shape = (a: Inference['anchors'][number]) =>
+    a.score >= 30 ? '很顺' : a.score >= 10 ? '算顺' : a.score > -10 ? '不功不过' : a.score > -30 ? '有点吃瘪' : '很糟';
+  const why = (a: Inference['anchors'][number]) =>
+    a.defects.length ? a.defects.map((d) => d.semantic).join('、') : '本身没毛病';
+
+  const worstLine = worst.defects.length
+    ? `真正拦路的是「${worst.semantic}」——${why(worst)}`
+    : `拖后腿的是「${worst.semantic}」——本身没毛病，只是给不上力`;
+  const oneLine =
+    `一句话：${verdictWord}。${worstLine}；还能指望的是「${best.semantic}」——${why(best)}。` +
+    (shortCircuit ? '而且这一局总体被锁着，硬来没用。' : '');
+
+  const boardNote = chart.flags.fuYin
+    ? '星和门都留在原来的位置，这种局叫「伏吟」——像车挂了空挡还在踩油门：动静不小，车不走。这时候硬推，反弹回来的是自己。'
+    : chart.flags.fanYin
+      ? '星门反吟，局面会翻烧饼：今天觉得行、明天又推翻。别一次性下重注。'
+      : '没有伏吟也没有反吟，盘面是活的，下面的判断可以当真。';
+
+  const first = strategies[0];
+  const t0 = timing[0];
+
+  const chain: { label: string; text: string }[] = [
+    {
+      label: '① 先看这盘的气场',
+      text: `${boardNote} 眼下是${chart.monthLing.zhi}月，${chart.monthLing.wuxing}当令——属${chart.monthLing.wuxing}的人和事此刻正当红，被它克住的那一类就吃瘪。`,
+    },
+    {
+      label: '② 谁在帮忙、谁在拖后腿',
+      text:
+        `按「${SCENARIOS[scenario].label}」这个看法，这件事要看这几样：` +
+        anchors.map((a) => `${a.semantic}（${shape(a)}${a.defects.length ? '，' + why(a) : ''}）`).join('；') +
+        '。不用记宫位和分数——只要分得清哪个是助力、哪个是阻力。',
+    },
+    {
+      label: '③ 有没有踩到总闸',
+      text: shortCircuit ? `踩到了。${gatesSummary.text}` : gatesSummary.text,
+    },
+    {
+      label: '④ 到底卡在哪',
+      text: `盘面摆出来的主要矛盾是「${contradiction.title}」。说直白点：${contradiction.detail}`,
+    },
+    {
+      label: '⑤ 那该怎么办',
+      text:
+        (mediators.length
+          ? `硬碰硬没用——要找的是一个能同时接住两头的中间人（五行属${mediators[0].element}），盘面上落在${mediators[0].gongName}那一格，这是能借力、能把话递进去的口子。`
+          : '没有出现硬碰硬的死结，按下面的清单顺着走就行。') +
+        (first ? ` 眼下最该先做的一件事：${first.title}。` : ''),
+    },
+    {
+      label: '⑥ 什么时候会有动静',
+      text: t0
+        ? `时间上先看 ${t0.dates.slice(0, 3).join('、') || '75 天内没有对应的日子'}：这几天事情容易露头（${t0.reason}）。`
+        : '这局没扫出明确的日支窗口，就按你自己的截止日倒排节点。',
+    },
+    {
+      label: '⑦ 这句结论怎么读',
+      text: `现在写下的判断是「${yes ? '成' : '不成'}」。别把 ${prediction.confidence}% 当成成功率——它说的是“我对这个方向有多确定”（50% 等于瞎猜）；真正说“能成”的可能性是 ${pct}%。`,
+    },
+  ];
+
+  return {
+    oneLine,
+    chain,
+    action: first ? `建议动作（${first.tag}）：${first.title}` : `先守住「${best.semantic}」这条线。`,
+  };
+}
+
+/* ------------------------------------------------------------------ */
 /* 汇总                                                               */
 /* ------------------------------------------------------------------ */
 
 export function interpret(chart: QimenChart, scenario: ScenarioKey): Inference {
   const anchors = buildAnchors(chart, scenario);
   const gates = scanGates(chart);
-  const contradiction = diagnose(chart, anchors);
-  const mediators = buildMediators(chart, anchors);
-  const strategies = buildStrategies(chart, anchors, contradiction, mediators);
+  const contradiction = diagnose(chart, anchors, scenario);
+  const mediators = buildMediators(chart, anchors, scenario);
+  const strategies = buildStrategies(chart, anchors, contradiction, mediators, scenario);
   const timing = buildTiming(chart, anchors);
   const prediction = predict(chart, anchors);
 
@@ -772,9 +1186,23 @@ export function interpret(chart: QimenChart, scenario: ScenarioKey): Inference {
     summary = { tone: 'ok', text: '门控通过：无伏吟死锁、无反吟震荡，时干不空不墓，预测按锚点结构分直接输出。' };
   }
 
+  const narrative = buildNarrative(
+    chart,
+    scenario,
+    anchors,
+    summary,
+    contradiction,
+    mediators,
+    strategies,
+    timing,
+    prediction,
+    critical.length > 0,
+  );
+
   return {
     scenario,
     scenarioLabel: SCENARIOS[scenario].label,
+    narrative,
     anchors,
     gates,
     gatesSummary: summary,
@@ -870,7 +1298,17 @@ const MEDIATOR_ROLE: Record<WuXing, { role: string; examples: string }> = {
  * 通关算子：A 克 B 时，取「A 所生、且能生 B」的那一行作为中介（金克木取水、木克土取火…），
  * 再在盘面上定位该五行的最高能量载体，输出具体可执行角色。
  */
-export function buildMediators(chart: QimenChart, anchors: AnchorSpec[]): Mediator[] {
+/* 通关算子的角色词也按场景换：同一个「金」，寻物场景里是“硬证据”，不是“审计” */
+export const MEDIATOR_ROLE_BY_SCENARIO: Record<ScenarioKey, Record<WuXing, string>> = {
+  business: { 水: '柔性中介 / 居间缓冲', 木: '规则与文书通道', 火: '公开议程与曝光', 土: '承载平台与资产方', 金: '硬性约束与审计' },
+  career: { 水: '好说话的中间层 / 缓冲人', 木: '流程与立项渠道', 火: '能被看见的场合（汇报会 / 复盘 / 公开项目）', 土: '资源方 / 上级手里的预算', 金: '硬规则（考核、制度、竞聘标准）' },
+  contract: { 水: '和解与私下沟通渠道', 木: '条款与流程设计', 火: '公开举证与舆论压力', 土: '担保 / 第三方托管', 金: '律师、仲裁、法院' },
+  lost: { 水: '问人、私下打听', 木: '按记录回溯（消费记录、出门路线）', 火: '公共场合问一句（前台 / 服务台 / 群公告）', 土: '固定放置区（随身包、工位、常用抽屉）', 金: '硬证据（监控录像、门禁、支付记录）' },
+  coop: { 水: '居间缓冲 / 非正式沟通', 木: '协议与分工条款', 火: '公开会议与共同目标', 土: '共同出资 / 押金池', 金: '外部裁决（律师 / 仲裁 / 监管）' },
+  sales: { 水: '客户内部的引荐人 / 中间人', 木: '试单、方案文档与流程', 火: '公开案例与同行背书', 土: '客户预算池 / 平台资源', 金: '预算与审批制度（采购流程、合同）' },
+};
+
+export function buildMediators(chart: QimenChart, anchors: AnchorSpec[], scenario: ScenarioKey = 'business'): Mediator[] {
   const out: Mediator[] = [];
   const seen = new Set<string>();
   const subj = anchors[0];
@@ -907,6 +1345,7 @@ export function buildMediators(chart: QimenChart, anchors: AnchorSpec[]): Mediat
     }
 
     const role = MEDIATOR_ROLE[element];
+    const scopedRole = MEDIATOR_ROLE_BY_SCENARIO[scenario]?.[element] ?? role.role;
     out.push({
       element,
       from: attacker,
@@ -915,8 +1354,8 @@ export function buildMediators(chart: QimenChart, anchors: AnchorSpec[]): Mediat
       gongName: best ? chart.palaces[best.gong].name : '盘面无载体',
       carrier: best ? best.carrier : '—',
       score: best ? best.score : 0,
-      role: role.role,
-      examples: role.examples,
+      role: scopedRole,
+      examples: MEDIATOR_EXAMPLES[scenario] ?? role.examples,
       text:
         `${attacker}克${defender}，硬碰硬只会互相消耗；通关五行取「${element}」（${attacker}生${element}，${element}生${defender}）。` +
         `盘面载体：${best ? `${chart.palaces[best.gong].name} · ${best.carrier}（能量 ${best.score}）` : '无'}。`,

@@ -99,7 +99,8 @@ export type ScenarioKey =
   | 'career'
   | 'contract'
   | 'lost'
-  | 'coop';
+  | 'coop'
+  | 'sales';
 
 export interface AnchorSpec {
   id: string;
@@ -179,6 +180,12 @@ export interface Inference {
     genericDetail?: string;
   };
   mediators: Mediator[];
+  /** 通俗解说：一句话结论 + 口语化推论链（给不想看算式的人） */
+  narrative: {
+    oneLine: string;
+    chain: { label: string; text: string }[];
+    action: string;
+  };
   /** 门控一票否决短路（全局伏吟 / 反吟） */
   shortCircuit: boolean;
   strategies: StrategyItem[];
