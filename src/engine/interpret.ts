@@ -975,13 +975,20 @@ export function buildTiming(chart: QimenChart, anchors: AnchorSpec[], scenario: 
 
   for (const a of core) {
     if (a.defects.some((d) => d.kind === '空亡')) {
-      const kz = chart.xunKong.zhi[0];
+      // V2.1 修复：不再写死旬空的第一位。一旬两空分落两宫（如甲辰旬空寅卯：寅在艮八、卯在震三），
+      // 必须先求出“该用神所在宫的宫支 ∩ 旬空”的那一问，再取它的六冲地支去定日。
+      const palaceZhi = chart.palaces[a.gong].zhi;
+      const hitKong = palaceZhi.filter((z) => chart.xunKong.zhi.includes(z));
+      const kz = hitKong[0] ?? chart.xunKong.zhi[0];
       const chong = ZHI_CHONG[kz];
       push({
         label: `冲空 · ${chong}日`,
         zhi: chong,
         dates: nextDatesWithZhi(chart, [chong]),
-        reason: `「${a.semantic}」落${chart.palaces[a.gong].name}乘旬空，${chong} 日冲开——这一头的缺口会露头`,
+        reason:
+          `「${a.semantic}」落${chart.palaces[a.gong].name}，该宫宫支 ${palaceZhi.join('/')} 与旬空 ${chart.xunKong.zhi.join('/')} 交于「${kz}」。` +
+          `${chong} 日冲空：${kz} 被冲开，这一头的缺口会掀出来；${kz} 日填实：空处被填上，事情才落地。` +
+          `冲空看波动，填实看兑现——要结果就盯 ${kz} 日，要撬动就等 ${chong} 日。`,
         action: TA.kong,
         core: true,
       });
@@ -1036,9 +1043,12 @@ export function buildTiming(chart: QimenChart, anchors: AnchorSpec[], scenario: 
 const GEN5: Record<WuXing, WuXing> = { 木: '火', 火: '土', 土: '金', 金: '水', 水: '木' };
 const OVR5: Record<WuXing, WuXing> = { 木: '土', 土: '水', 水: '火', 火: '金', 金: '木' };
 
-/** 方向概率的映射斜率与枢轴：枢轴取随机时辰 S 的中位数，用于再中心化（平庸盘 = 50%） */
-const SCORE_SLOPE = 0.005;
-const SCORE_PIVOT = 22;
+/** 方向概率：p = 0.5 + 0.004·(S + 12)（V2.2 精确边界标定）
+ *  反解阈值：GO 需 p > 0.62 ⇔ S > +18；NO-GO 需 p < 0.38 ⇔ S < −42。
+ *  于是 S ∈ [−42, +18] 一律落 CONDITIONAL HOLD —— 常规摩擦盘全进“破局指导区”，
+ *  只有结构分真正超过 +18 的硬盘才放行 GO，平庸盘（S ≈ 3）绝无可能混进 GO。 */
+const SCORE_SLOPE = 0.004;
+const SCORE_PIVOT = 12;
 
 /** 跨宫生克矢量：客（时干宫 / 目标）对主（日干宫 / 我） */
 function vectorOf(guest: WuXing, host: WuXing): { v: number; note: string } {
@@ -1109,7 +1119,7 @@ export function predict(
   let p = 0.5 + SCORE_SLOPE * (S + SCORE_PIVOT);
   rationale.push(
     `方向概率 p = 0.5 + ${SCORE_SLOPE}×(S + ${SCORE_PIVOT}) = 0.5 + ${SCORE_SLOPE}×(${S.toFixed(1)} + ${SCORE_PIVOT}) = ${p.toFixed(3)}` +
-      `（枢轴 S₀ = ${SCORE_PIVOT}：随机时辰 S 的中位数就在这一带，平庸盘记作五五开，明确好于中位才过半）`,
+      `（斜率 0.004 / 枢轴 S₁ = ${SCORE_PIVOT}：反解阈值 = S > +18 才放行 GO、S < −42 才判 NO-GO，中间全是 HOLD 破局区）`,
   );
 
   // ⑤ 伏吟按场景分流：寻物 = 零位移（高概率找回）；进攻型 = 短期推不动（低概率 + 高确定性）
