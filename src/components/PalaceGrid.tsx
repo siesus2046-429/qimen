@@ -21,7 +21,7 @@ const DEFECT_SHORT: Record<string, string> = {
   入墓: '锁定',
 };
 
-type EdgeKind = 'sheng' | 'ke' | 'same';
+type EdgeKind = 'sheng' | 'ke';
 interface Edge {
   x1: number;
   y1: number;
@@ -36,42 +36,60 @@ function posOf(gong: number): { x: number; y: number } {
   return { x: (i % 3) * 100 + 50, y: Math.floor(i / 3) * 100 + 50 };
 }
 
-/** 用神宫位之间的生克有向边：方向 = 能量流向（生者 → 被生者、克者 → 被克者） */
+/** 两个宫位之间的生克有向边；比和（同五行）返回 null —— V2.1 起不再画比和虚线 */
+function edgeBetween(gA: number, gB: number, chart: QimenChart): Edge | null {
+  if (gA === gB) return null;
+  const rel = relation(chart.palaces[gA].wuxing, chart.palaces[gB].wuxing);
+  let from = posOf(gA);
+  let to = posOf(gB);
+  let kind: EdgeKind | null = null;
+  if (rel === 'aGeneratesB') kind = 'sheng';
+  else if (rel === 'bGeneratesA') {
+    kind = 'sheng';
+    from = posOf(gB);
+    to = posOf(gA);
+  } else if (rel === 'aOvercomesB') kind = 'ke';
+  else if (rel === 'bOvercomesA') {
+    kind = 'ke';
+    from = posOf(gB);
+    to = posOf(gA);
+  }
+  if (!kind) return null;
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const ux = dx / len;
+  const uy = dy / len;
+  const tail = 30;
+  const head = 36;
+  return { x1: from.x + ux * tail, y1: from.y + uy * tail, x2: to.x - ux * head, y2: to.y - uy * head, kind };
+}
+
+/**
+ * V2.1 连线降噪：
+ *  - 不再两两全连接（4 个用神 = 6 条蜘蛛网），只画「主体 anchors[0] → 其余用神」的直连生克箭头；
+ *  - 再补一条「核心标的之间的主干线」：其余用神里权重最高的两个之间那条生克线；
+ *  - 比和（同五行）整条不画，去掉灰色虚线。
+ */
 function buildEdges(anchors: AnchorSpec[], chart: QimenChart): Edge[] {
-  const gongs: number[] = [];
-  for (const a of anchors) {
-    if (a.gong >= 1 && a.gong <= 9 && !gongs.includes(a.gong)) gongs.push(a.gong);
-  }
+  const list = anchors.filter((a) => a.gong >= 1 && a.gong <= 9);
+  if (list.length < 2) return [];
+  const subject = list[0];
   const edges: Edge[] = [];
-  for (let i = 0; i < gongs.length; i++) {
-    for (let j = i + 1; j < gongs.length; j++) {
-      const p1 = posOf(gongs[i]);
-      const p2 = posOf(gongs[j]);
-      const rel = relation(chart.palaces[gongs[i]].wuxing, chart.palaces[gongs[j]].wuxing);
-      let from = p1;
-      let to = p2;
-      let kind: EdgeKind = 'same';
-      if (rel === 'aGeneratesB') kind = 'sheng';
-      else if (rel === 'bGeneratesA') {
-        kind = 'sheng';
-        from = p2;
-        to = p1;
-      } else if (rel === 'aOvercomesB') kind = 'ke';
-      else if (rel === 'bOvercomesA') {
-        kind = 'ke';
-        from = p2;
-        to = p1;
-      }
-      const dx = to.x - from.x;
-      const dy = to.y - from.y;
-      const len = Math.hypot(dx, dy) || 1;
-      const ux = dx / len;
-      const uy = dy / len;
-      const tail = 30;
-      const head = 36;
-      edges.push({ x1: from.x + ux * tail, y1: from.y + uy * tail, x2: to.x - ux * head, y2: to.y - uy * head, kind });
-    }
-  }
+  const seen = new Set<string>();
+  const add = (gA: number, gB: number) => {
+    if (gA === gB) return;
+    const key = gA < gB ? `${gA}-${gB}` : `${gB}-${gA}`;
+    if (seen.has(key)) return;
+    const e = edgeBetween(gA, gB, chart);
+    if (!e) return;
+    seen.add(key);
+    edges.push(e);
+  };
+
+  for (const a of list.slice(1)) add(subject.gong, a.gong);
+  const rest = list.slice(1).sort((x, y) => y.weight - x.weight);
+  if (rest.length >= 2) add(rest[0].gong, rest[1].gong);
   return edges;
 }
 
@@ -198,8 +216,7 @@ export function PalaceGrid({ chart, anchors, selectedGong, onSelect, spotlight, 
             fill="none"
             opacity={0.7}
             stroke={e.kind === 'sheng' ? 'var(--pos)' : e.kind === 'ke' ? 'var(--neg)' : 'var(--text-faint)'}
-            strokeWidth={e.kind === 'same' ? 0.9 : 1.5}
-            strokeDasharray={e.kind === 'same' ? '3 4' : undefined}
+            strokeWidth={1.5}
             strokeLinecap="round"
             markerEnd={e.kind === 'sheng' ? 'url(#qm-arrow-sheng)' : e.kind === 'ke' ? 'url(#qm-arrow-ke)' : undefined}
           />

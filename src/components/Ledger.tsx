@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { CheckCircle2, Clock, Trash2, XCircle } from 'lucide-react';
 import type { CaseRecord } from '../lib/storage';
 import { isHit, summarize } from '../lib/stats';
-import { Bar, Chip, Panel, SectionLabel, Stat, cx } from './ui';
+import { Bar, Chip, Panel, SectionLabel, Stat, Switch, cx } from './ui';
 
 interface Props {
   cases: CaseRecord[];
@@ -183,16 +183,20 @@ function RecordCard({ rec, onUpdate, onDelete }: { rec: CaseRecord; onUpdate: (r
 }
 
 export function Ledger({ cases, onUpdate, onDelete }: Props) {
-  const s = useMemo(() => summarize(cases), [cases]);
+  // V2.1：默认只看个人真实案例，避免预置沙盒示例污染胜率仪表盘
+  const [onlyReal, setOnlyReal] = useState(true);
+  const sandboxTotal = useMemo(() => cases.filter((c) => c.source === 'sandbox').length, [cases]);
+  const scoped = useMemo(() => (onlyReal ? cases.filter((c) => c.source !== 'sandbox') : cases), [cases, onlyReal]);
+  const s = useMemo(() => summarize(scoped), [scoped]);
   const [filter, setFilter] = useState<'all' | 'pending' | 'closed' | 'wrong'>('all');
 
   const list = useMemo(() => {
-    const sorted = [...cases].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+    const sorted = [...scoped].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
     if (filter === 'pending') return sorted.filter((c) => c.result === null);
     if (filter === 'closed') return sorted.filter((c) => c.result !== null);
     if (filter === 'wrong') return sorted.filter((c) => c.result !== null && !isHit(c));
     return sorted;
-  }, [cases, filter]);
+  }, [scoped, filter]);
 
   return (
     <div className="space-y-3">
@@ -230,6 +234,23 @@ export function Ledger({ cases, onUpdate, onDelete }: Props) {
         />
       </div>
 
+      {/* 统计口径开关 */}
+      <Panel className="flex flex-wrap items-center justify-between gap-2 p-3">
+        <Switch
+          checked={onlyReal}
+          onChange={setOnlyReal}
+          label="仅统计个人真实案例（排除沙盒示例）"
+          hint="关掉后把预置的沙盒测试题一起算进胜率"
+        />
+        <span className="text-2xs text-[var(--text-faint)]">
+          {sandboxTotal === 0
+            ? '账本里没有沙盒示例样本'
+            : onlyReal
+              ? `已排除 ${sandboxTotal} 条沙盒示例，当前样本 ${s.judged} 条已结案`
+              : `当前含 ${sandboxTotal} 条沙盒示例样本`}
+        </span>
+      </Panel>
+
       {/* 按场景胜率 */}
       <Panel className="p-4">
         <SectionLabel right={s.sandboxCount > 0 ? <Chip tone="neutral">含 {s.sandboxCount} 条沙盒示例样本</Chip> : undefined}>
@@ -262,10 +283,10 @@ export function Ledger({ cases, onUpdate, onDelete }: Props) {
       <div className="flex items-center gap-2">
         {(
           [
-            ['all', `全部 ${cases.length}`],
+            ['all', `全部 ${scoped.length}`],
             ['pending', `待核验 ${s.pending}`],
             ['closed', `已结案 ${s.closed}`],
-            ['wrong', `错题本 ${s.closed - s.hits}`],
+            ['wrong', `错题本 ${s.closed - (s.hits ?? 0)}`],
           ] as const
         ).map(([k, label]) => (
           <button

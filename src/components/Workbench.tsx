@@ -23,6 +23,9 @@ interface Props {
   onSpotlightChange: (v: boolean) => void;
 }
 
+/** V2.1：无法证伪的模糊词（命中即拦，不再要求问题里必须出现阿拉伯数字） */
+const VAGUE_WORDS = ['运势', '顺利', '好不好', '怎么样'];
+
 export function Workbench({
   draft,
   onLock,
@@ -69,8 +72,10 @@ export function Workbench({
     if (!chartTime) errors.push('缺少起局时间');
     if (!qt) errors.push('缺少问题描述：必须先写下可被证伪的二元问句');
     else {
-      if (!/[？?]/.test(qt)) errors.push('问题需以问号收尾（写成「能否 / 是否 …？」）');
-      if (!/\d/.test(qt)) errors.push('问题里需要出现可量化数字（金额 / 数量 / 比例 / 指标）');
+      if (qt.replace(/\s+/g, '').length < 6) errors.push('问题太短：至少写满 6 个字，把结论收成一句能被证伪的是非问句');
+      if (!/[？?]$/.test(qt)) errors.push('问题需以问号收尾（写成「能否 / 是否 ……？」）');
+      const vague = VAGUE_WORDS.find((w) => qt.includes(w));
+      if (vague) errors.push(`别用「${vague}」这类无法证伪的模糊词——换成具体对象 + 时间节点 + 能 / 不能的结论`);
     }
     if (!deadline) errors.push('缺少预期核验截止日期');
     if (deadline && chartTime && deadline < chartTime.slice(0, 10)) errors.push('截止日期早于起局日期');
@@ -123,7 +128,7 @@ export function Workbench({
               placeholder={`例：${scen.questionExample}`}
             />
             <span className="mt-1 block text-2xs text-[var(--text-faint)]">
-              合格写法 = 时间节点 + 可量化指标 + 是非问句。禁止“运势如何”“能不能顺利”这类不可证伪的写法。
+              合格写法 = 时间节点 + 能 / 不能的结论 + 问号收尾（截止日已单独锁定，问题里不必写数字）。像“下周五前能把耳机找回来吗？”就算合格。
             </span>
           </label>
 
@@ -239,7 +244,7 @@ export function Workbench({
 
       <div className="grid grid-cols-1 gap-3 xl:grid-cols-12">
         {/* 左栏 */}
-        <div className="space-y-3 xl:col-span-4">
+        <div className="space-y-3 xl:sticky xl:top-16 xl:col-span-4 xl:self-start">
           <Panel className="p-3">
             <SectionLabel right={<span className="text-2xs text-[var(--text-faint)]">离南在上 · 点击宫位解剖</span>}>九宫盘面 · 转盘</SectionLabel>
             <div className="mt-2">
@@ -285,7 +290,7 @@ export function Workbench({
         </div>
 
         {/* 右栏 */}
-        <div className="xl:col-span-3">
+        <div className="xl:sticky xl:top-16 xl:col-span-3 xl:self-start">
           <Inspector chart={chart} selection={selection} onSelect={setSelection} semantic={semantic}>
             <Panel className="p-4">
               <SectionLabel right={<Chip tone="accent">封存</Chip>}>预测封存</SectionLabel>
